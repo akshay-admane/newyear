@@ -301,5 +301,122 @@ $('#yes').onclick = () => {
   celebrate();
 };
 </script>
+<style>
+body.js{overflow:hidden;height:100vh}
+.slide{position:fixed;inset:0;z-index:1;display:flex;overflow-y:auto;overflow-x:hidden;padding:18px 18px 70px;visibility:hidden;transform:translateX(100%);transition:transform .45s ease,visibility .45s;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.slide.on{visibility:visible;transform:none}
+.slide.past{transform:translateX(-100%)}
+.box{margin:auto;width:100%;max-width:440px}
+.slide section{padding:0}
+.slide .chapter{margin-bottom:14px}
+.slide h2{font-size:38px;margin-bottom:8px}
+.slide p{font-size:19px;line-height:1.4;margin-top:8px}
+.slide .polaroid{width:fit-content;margin:10px auto}
+.slide .polaroid img{width:auto;max-width:calc(min(100vw,440px) - 64px);max-height:54vh;margin:0 auto}
+.slide .polaroid figcaption{contain:inline-size;font-size:26px}
+.slide img.arch,.slide img.banner{display:block;width:auto!important;max-width:100%;max-height:54vh;aspect-ratio:auto!important;margin:12px auto}
+.slide .box:has(.chapter) img{max-height:46vh}
+.slide img{pointer-events:none}
+.slide #hero h1{font-size:44px}
+.slide .down{display:none}
+.slide .letter{padding:18px}
+.slide .letter p{font-size:17px}
+.slide .promise{margin:8px 0;padding:12px;font-size:18px}
+.slide #answer{margin-top:8px}
+#countdown{font-size:180px;font-weight:700;line-height:1;color:var(--gold);text-shadow:0 0 30px #f4cf7a88}
+#bar{position:fixed;left:0;top:0;height:4px;width:0;background:var(--gold);z-index:6}
+#hint{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:6;white-space:nowrap;padding:8px 18px;border-radius:30px;background:#000c;border:1px solid var(--gold);font-size:18px;display:none}
+</style>
+<div id="bar"></div>
+<div id="hint">&#128263; Tap anywhere for music</div>
+<script id="deck-code">
+(() => {
+  const SECONDS = 2;
+  const main = document.querySelector('main'), slides = [];
+  function make(nodes){
+    const s = document.createElement('div'), box = document.createElement('div');
+    s.className = 'slide'; box.className = 'box';
+    nodes.forEach(n => box.appendChild(n)); s.appendChild(box); slides.push(s);
+    return box;
+  }
+  for (const sec of [...main.children]){
+    if (sec.id === 'hero' || sec.id === 'since' || sec.querySelector('.letter,.promise,#yes')){ make([sec]); continue; }
+    let text = [], last = null;
+    for (const el of [...sec.children]){
+      if (el.matches('figure,img')){ last = make([...text, el]); text = []; }
+      else if (el.tagName !== 'BR') text.push(el);
+    }
+    if (text.length){ if (last) text.forEach(t => last.appendChild(t)); else make(text); }
+  }
+  main.textContent = '';
+  slides.forEach(s => main.appendChild(s));
+  main.querySelectorAll('.reveal').forEach(e => e.classList.remove('reveal'));
+
+  let cur = 0, timer, opened = false, said = false, heard = false, x0 = null;
+  const bar = $('#bar'), hint = $('#hint');
+  function paint(){
+    slides.forEach((s, i) => { s.classList.toggle('on', i === cur); s.classList.toggle('past', i < cur); });
+  }
+  function go(n){
+    cur = Math.max(0, Math.min(slides.length - 1, n));
+    paint();
+    bar.style.transition = 'none'; bar.style.width = '0'; bar.offsetWidth;
+    bar.style.transition = `width ${SECONDS}s linear`; bar.style.width = '100%';
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (cur < slides.length - 1) go(cur + 1);
+      else if (!said) $('#yes').click();
+    }, SECONDS * 1000);
+  }
+  paint();
+
+  // 3, 2, 1 then open by itself
+  const num = document.createElement('div');
+  num.id = 'countdown'; $('#gate').appendChild(num);
+  let left = 3; num.textContent = left;
+  const cd = setInterval(() => { if (--left > 0) num.textContent = left; else openCard(); }, 1000);
+  function openCard(){
+    if (opened) return;
+    opened = true; clearInterval(cd);
+    $('#gate').classList.add('gone');
+    $('#music').style.display = 'block';
+    music(true); show(6); go(0);
+    setTimeout(() => { if (!heard) hint.style.display = 'block'; }, 700);
+  }
+  $('#seal').onclick = openCard;
+
+  // browsers block sound until the first touch, so start it then
+  song.addEventListener('playing', () => { heard = true; hint.style.display = 'none'; });
+  const wake = e => { if (opened && !heard && !e.target.closest('#music')) music(true); };
+  document.addEventListener('click', wake, true);
+  document.addEventListener('touchend', wake, true);
+
+  // tap for next, swipe for next or back
+  $('#yes').addEventListener('click', () => { said = true; });
+  // press and hold to pause, like a story
+  let hold, held = false;
+  main.addEventListener('pointerdown', () => {
+    held = false;
+    if (!opened) return;
+    hold = setTimeout(() => {
+      held = true; clearTimeout(timer);
+      const w = getComputedStyle(bar).width;
+      bar.style.transition = 'none'; bar.style.width = w;
+    }, 250);
+  });
+  const release = () => { clearTimeout(hold); if (held) go(cur); };
+  addEventListener('pointerup', release);
+  addEventListener('pointercancel', release);
+  main.addEventListener('contextmenu', e => e.preventDefault());
+  main.addEventListener('click', e => { if (held){ held = false; return; } if (opened) go(e.target.closest('button') ? cur : cur + 1); });
+  addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, {passive:true});
+  addEventListener('touchend', e => {
+    if (!opened || x0 === null) return;
+    const dx = e.changedTouches[0].clientX - x0; x0 = null;
+    if (dx < -60) go(cur + 1); else if (dx > 60) go(cur - 1);
+  });
+  window.deck = { go, state: () => ({ cur, opened, total: slides.length }), slides };
+})();
+</script>
 </body>
 </html>
